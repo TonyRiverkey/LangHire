@@ -116,7 +116,8 @@ def location_matches(expected, visible):
     return all(region_matches(a, b) for a, b in zip(target[1:], found[1:]))
 
 
-DATE_LABELS = {"r86400": "past 24 hours", "r604800": "past week", "r2592000": "past month"}
+DATE_LABELS = {"r86400": "past 24 hours", "r604800": "past week",
+               "r1209600": "past 14 days", "r2592000": "past month"}
 END_OF_RESULTS = re.compile(
     r"^\s*(?:no (?:matching )?jobs(?: found)?|no (?:more )?results(?: found)?|"
     r"you['’]ve viewed all(?: (?:the )?jobs(?: for this search)?)?|all jobs viewed|page 1 of 1)[.!]?\s*$",

@@ -101,6 +101,23 @@ def test_search_verifies_visible_city_and_active_date():
                                "Vancouver, BC", "r604800")
 
 
+@pytest.mark.parametrize('label', ['Past 14 days', 'Past 14 days filter is currently applied'])
+def test_fourteen_days_keeps_location_and_date_validation(label):
+    state = {'location': 'Victoria, BC (40 km)', 'dates': [label]}
+    assert verified_search(state, 'Victoria, BC', 'r1209600')
+    assert not verified_search(state, 'Vancouver, BC', 'r1209600')
+    assert not verified_search(state, 'Victoria, BC', 'r604800')
+    assert not verified_search(state, 'Victoria, BC', 'r123')
+
+
+async def test_feedback_prompt_is_not_exhaustion_for_fourteen_day_search():
+    page = SimpleNamespace(evaluate=AsyncMock(return_value={
+        'location': 'Victoria, BC (40 km)', 'dates': ['Past 14 days'],
+        'text': '11 results\nAre these results helpful?'}))
+    browser = SimpleNamespace(get_current_page=AsyncMock(return_value=page))
+    assert not await verify_exhausted(browser, 'Victoria, BC', 'Are these results helpful?', 'r1209600')
+
+
 @pytest.mark.parametrize("standalone", [False, True])
 def test_capture_selectors_against_linkedin_layouts(standalone):
     from core.chromium import find_playwright_chromium

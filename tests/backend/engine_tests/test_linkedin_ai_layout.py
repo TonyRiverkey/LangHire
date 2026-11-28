@@ -9,13 +9,13 @@ from core import job_capture
 from engine.collect_fastpath import LINKEDIN_CARDS_JS
 
 
-def snapshot(*, expanded=True, checked=True, city='Vancouver, BC (40 km)', standalone=False):
+def snapshot(*, expanded=True, checked=True, city='Vancouver, BC (40 km)', standalone=False, date='Past week'):
     node = shutil.which('node')
     if not node:
         pytest.skip('Node required for DOM fixture')
     html = f'''
       <div role="button" aria-label="Location {city}">{city}</div>
-      <div role="button"><div aria-label="Filter by Past week"><input type="checkbox" {'checked' if checked else ''}><label>Past week</label></div></div>
+      <div role="button"><div aria-label="Filter by {date}"><input type="checkbox" {'checked' if checked else ''}><label>{date}</label></div></div>
       <div role="button" componentkey="job-card-component-ref-12345"><p>HR Partner</p><p>Example Services</p><p>Vancouver, BC</p></div>
       <section><a aria-label="Company, Example Services." href="https://www.linkedin.com/company/example/">Example Services</a>
       <p><a href="https://www.linkedin.com/jobs/view/12345/">HR Partner</a></p><p>Vancouver, BC · 2 days ago · 10 applicants</p></section>
@@ -48,6 +48,14 @@ def test_ai_search_cards_and_linked_detail_are_verified():
 def test_ai_search_does_not_accept_unchecked_date_or_wrong_city():
     assert not job_capture.verified_search(snapshot(checked=False)['search'],'Vancouver, BC','r604800')
     assert not job_capture.verified_search(snapshot(city='Victoria, BC (40 km)')['search'],'Vancouver, BC','r604800')
+
+
+@pytest.mark.parametrize('city', ['Vancouver, BC (40 km)', 'Victoria, BC (40 km)'])
+def test_fourteen_day_filter_requires_visible_checked_control(city):
+    target = city.removesuffix(' (40 km)')
+    assert job_capture.verified_search(snapshot(city=city, date='Past 14 days')['search'], target, 'r1209600')
+    assert not job_capture.verified_search(snapshot(city=city, date='Past 14 days', checked=False)['search'], target, 'r1209600')
+    assert not job_capture.verified_search(snapshot(city=city)['search'], target, 'r1209600')
 
 
 def test_ai_collapsed_description_and_stale_detail_are_rejected():

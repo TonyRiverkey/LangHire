@@ -26,8 +26,11 @@ def environment(data_dir, monkeypatch):
               "role_reason": "Relevant advisory scope.", "location_evidence": "Verified city",
               "salary": {"evidence": "CAD 90,000 per year"}, "profile_questions": []}
     monkeypatch.setattr(job_review, "review_job", AsyncMock(return_value=review))
+    monkeypatch.setattr('engine.match_review.assess_job', AsyncMock(return_value={}))
+    monkeypatch.setattr('resume.questions.publish_job_questions', lambda job: None)
     state = SimpleNamespace(actions=["capture"], agents=[], review=review, existing=existing, native=False)
     state.final_message = "Claimed success"
+    state.date_label = "Past week"
 
     class Page:
         def __init__(self, browser):
@@ -42,7 +45,7 @@ def environment(data_dir, monkeypatch):
         async def evaluate(self, script, *args):
             location = self.browser.location
             if script == job_capture.SEARCH_STATE_SCRIPT:
-                return {"location": location, "dates": ["Past week"], "text": "No more results"}
+                return {"location": location, "dates": [state.date_label], "text": "No more results"}
             job_id = "1111111111" if "Vancouver" in location else "2222222222"
             return {"page_url": self.browser.posting_url or f"https://www.linkedin.com/jobs/search/?currentJobId={job_id}",
                     "source_job_url": f"https://www.linkedin.com/jobs/view/{job_id}/",
@@ -78,7 +81,10 @@ def environment(data_dir, monkeypatch):
             self.kwargs = kwargs
             self.stopped = False
             self.browser = kwargs["browser_session"]
-            self.browser.location = parse_qs(urlsplit(kwargs["initial_actions"][0]["navigate"]["url"]).query)["location"][0]
+            search_url = kwargs["initial_actions"][0]["navigate"]["url"]
+            self.browser.location = parse_qs(urlsplit(search_url).query)["location"][0]
+            job_id = "1111111111" if self.browser.location.startswith("Vancouver") else "2222222222"
+            self.browser.posting_url = search_url + f"&currentJobId={job_id}"
             state.agents.append(self)
 
         def stop(self):
@@ -197,3 +203,39 @@ async def test_fast_capture_checks_city_and_reads_the_actual_posting(environment
     saved = [job for job in db.read_jobs().values() if job["title"] != "Existing"]
     assert all(job["title"] == "HR Business Partner" and job["description_source"] == job["url"] for job in saved)
     assert {job["search_location"] for job in saved} == set(PROFILE["target_locations"])
+
+
+@pytest.mark.parametrize('native', [True, False], ids=['fast-path', 'same-tab-fallback'])
+async def test_collect_endpoint_fourteen_days_without_explicit_title(environment, monkeypatch, native):
+    from fastapi.testclient import TestClient
+    import main
+    from api import runs
+    from core.config import save_profile
+
+    save_profile(PROFILE)
+    environment.native = native
+    environment.date_label = 'Past 14 days'
+    environment.actions = ['capture', 'exhaust']
+    queued = []
+    monkeypatch.setattr(runs, 'kill_profile_browsers', lambda: None)
+    monkeypatch.setattr(runs.manager, 'is_running', lambda kind: False)
+    monkeypatch.setattr(runs.manager, 'start', lambda kind, factory, *args, **kwargs: queued.append(factory))
+
+    async def cards(browser, url, want, *, page=None):
+        assert parse_qs(urlsplit(url).query)['f_TPR'] == ['r1209600']
+        job_id = '1111111111' if browser.location.startswith('Vancouver') else '2222222222'
+        return [{'url': f'https://www.linkedin.com/jobs/view/{job_id}/'}]
+
+    if native:
+        monkeypatch.setattr(collector, 'collect_cards', cards)
+    client = TestClient(main.app)
+    response = client.post('/jobs/collect', headers={'Authorization': f'Bearer {main._API_TOKEN}'},
+                           json={'source': 'linkedin', 'max_jobs': 12, 'filters': {'date_posted': 'r1209600'}})
+    assert response.status_code == 200 and response.json()['success']
+    assert len(queued) == 1
+    result = await queued[0](RunContext('test-fourteen-days', 'collect'))
+    assert result['collected'] == 2
+    assert result['report']['status'] == 'complete'
+    assert all(item['saved'] == 1 for item in result['report']['locations'])
+    assert len(environment.agents) == (0 if native else 2)
+    assert len(db.read_jobs()) == 3

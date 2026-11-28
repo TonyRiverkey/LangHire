@@ -271,7 +271,9 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
                         search = candidate
                         break
                 if search is None:
-                    return ActionResult(error="Keep the verified search results open in a separate tab.")
+                    return ActionResult(error=f"No open search verifies {city} and date filter {date or 'any time'}. "
+                                        "Check the visible location and active date filter. "
+                                        "Keep those results open, in this tab or a separate tab.")
                 snapshot = await current.evaluate(job_capture.CAPTURE_SCRIPT)
                 snapshot = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
                 posting_url = job_capture.canonical_job_url(snapshot.get("page_url", ""))
