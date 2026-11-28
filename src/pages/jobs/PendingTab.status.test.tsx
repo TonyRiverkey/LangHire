@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, waitFor, within, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PendingTab from "./PendingTab";
-import { getJobs, startApplying, getApplyStatus, subscribeEvents } from "../../lib/api";
+import { getJobs, startApplying, getApplyStatus, subscribeEvents, reviewJobMatches } from "../../lib/api";
 import { sortJobs } from "../../lib/jobSort";
 import type { Job, JobStats, RunEvent } from "../../lib/types";
 
@@ -33,6 +33,7 @@ vi.mock("../../lib/api", () => ({
   refineTailoredResume: vi.fn(),
   getTailoredResumeContent: vi.fn(),
   openLocalFile: vi.fn(),
+  reviewJobMatches: vi.fn(),
 }));
 
 function installLocalStorage() {
@@ -101,7 +102,7 @@ describe("PendingTab statuses, match score and live progress", () => {
     await screen.findByText("High");
     expect(titlesInOrder()).toEqual(["High", "Asks", "Low", "Unscored", "Dup"]);
     const pills = screen.getAllByTestId("match-score").map((p) => p.textContent);
-    expect(pills[0]).toBe('jobItem.match:{"score":92}');
+    expect(pills[0]).toBe('92/100 fit');
     // Unscored jobs get no pill.
     expect(pills).toHaveLength(3);
   });
@@ -112,6 +113,27 @@ describe("PendingTab statuses, match score and live progress", () => {
     await screen.findByText("High");
     await user.selectOptions(screen.getByLabelText("sort.label"), "newest");
     expect(titlesInOrder()).toEqual(["Unscored", "Low", "Asks", "Dup", "High"]);
+  });
+
+  it("shows source-backed reasons, distinguishes estimates, and reports partial review failures", async () => {
+    const user = userEvent.setup();
+    vi.mocked(getJobs).mockResolvedValue([job({ title: "Reviewed", match_score: 70,
+      match_review_status: "current", match_assessment: {
+        summary: "Good advisory fit; salary unverified.",
+        breakdown: { score: 70, experience: 75, preference: 60, practical: 70,
+          rated_by_candidate: false, blockers: [], unknowns: ["Pay needs checking"] },
+        requirements: [{ quote: "Advise managers", importance: "required", coverage: "supported", reason: "Dated advisory evidence" }],
+        constraints: [{ kind: "salary", status: "unknown", reason: "Pay needs checking" }], preferences: [],
+      } })]);
+    vi.mocked(reviewJobMatches).mockResolvedValue({ success: false, reviewed: 1,
+      results: [{ url: "one", score: 70 }, { url: "two", error: "Evidence changed" }] });
+    render(<PendingTab onJobsChanged={vi.fn()} stats={stats} />);
+    await screen.findByText("Reviewed");
+    await user.click(screen.getByText(/Why this match/));
+    expect(screen.getByText(/estimated from feedback/)).toBeInTheDocument();
+    expect(screen.getByText(/Pay needs checking/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review matches" }));
+    expect(await screen.findByText(/1 need retry: Evidence changed/)).toBeInTheDocument();
   });
 
   it("shows a needs_input badge with an 'Answer and retry' link to the Q&A page, and lets it be retried", async () => {

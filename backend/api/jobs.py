@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import io
+import asyncio
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -18,6 +19,7 @@ from models import JobAddRequest, JobsDeleteRequest, JobStatusUpdate
 from .common import api_error
 
 router = APIRouter()
+_match_review_lock = asyncio.Lock()
 
 STAT_KEYS = ("pending", "applied", "failed", "blocked", "in_progress", "skipped", "needs_input")
 
@@ -26,6 +28,9 @@ STAT_KEYS = ("pending", "applied", "failed", "blocked", "in_progress", "skipped"
 async def get_jobs(status: Optional[str] = Query(None), search: Optional[str] = Query(None),
                    limit: int = Query(500, ge=1, le=10000)):
     result = []
+    from engine.match_review import build_context, current_assessment
+    profile = load_profile()
+    context = build_context(profile)
     q = (search or "").lower()
     for url, job in db.read_jobs().items():
         job["url"] = url
@@ -33,6 +38,9 @@ async def get_jobs(status: Optional[str] = Query(None), search: Optional[str] = 
             continue
         if q and q not in (job.get("title") or "").lower() and q not in (job.get("company") or "").lower():
             continue
+        assessment = current_assessment(job, profile, context)
+        job['match_score'] = match_score(job, profile, context)
+        job['match_review_status'] = 'current' if assessment else 'needs_review'
         result.append(job)
     result.sort(key=lambda j: j.get("collected_at") or "", reverse=True)
     return result[:limit]
@@ -50,6 +58,9 @@ async def get_job_stats():
 
 @router.get("/jobs/export")
 async def export_jobs_csv():
+    from engine.match_review import build_context
+    profile = load_profile()
+    context = build_context(profile)
     rows = list(db.read_jobs().values())
     rows.sort(key=lambda j: (j.get("applied_at") or "", j.get("collected_at") or ""), reverse=True)
     buf = io.StringIO()
@@ -57,11 +68,12 @@ async def export_jobs_csv():
     writer.writerow(["Date Applied", "Date Collected", "Job Title", "Company", "Location", "Status",
                      "Source", "Easy Apply", "Match", "URL"])
     for j in rows:
+        score = match_score(j, profile, context)
         writer.writerow([
             j.get("applied_at") or "", j.get("collected_at") or "", j.get("title") or "",
             j.get("company") or "", j.get("location") or "", j.get("status") or "", j.get("source") or "",
             "" if j.get("easy_apply") is None else ("yes" if j.get("easy_apply") else "no"),
-            "" if j.get("match_score") is None else int(j["match_score"]),
+            "" if score is None else score,
             j.get("url") or "",
         ])
     return StreamingResponse(
@@ -77,7 +89,10 @@ async def update_job_status(body: JobStatusUpdate):
     if job is None:
         return api_error("not_found", "Job not found", 404)
     score = match_score(job, load_profile())
-    if body.status == 'pending' and score < minimum_match_score():
+    if body.status == 'pending' and score is None:
+        return api_error('match_needs_review', 'Review matches against the current profile first.', 409)
+    if body.status == 'pending' and score is not None and (score < minimum_match_score() or
+            (job.get('match_assessment') or {}).get('breakdown', {}).get('blockers')):
         return api_error('match_below_minimum', 'This job is below the minimum match score in Settings.', 409)
     db.update_job(url, status=body.status, error=None, skip_source='manual' if body.status == 'skipped' else None,
                   skip_reason=None, skip_previous_status=None, **({'match_score':score} if body.status=='pending' else {}))
@@ -133,6 +148,46 @@ async def rescore_jobs():
                                           'skip_source':job.get('skip_source')}, **score_updates(job, profile, minimum)):
             n += 1
     return {"success": True, "rescored": n}
+
+
+@router.post('/jobs/review-matches')
+async def review_matches():
+    """Explicit provider-backed review; recomputation alone never incurs model calls."""
+    from core.config import load_llm_settings
+    from core.llm_factory import create_llm
+    from engine.match_review import assess_job, build_context, current_assessment
+    if _match_review_lock.locked():
+        return api_error('review_running', 'A match review is already running.', 409)
+    async with _match_review_lock:
+        profile = load_profile()
+        context = build_context(profile)
+        llm = create_llm(load_llm_settings())
+        semaphore = asyncio.Semaphore(2)
+        results = []
+
+        async def review(url, job):
+            if job.get('status') in ('applied', 'in_progress'):
+                return
+            if (job.get('user_decision') or {}).get('decision') == 'declined' or (
+                    job.get('status') == 'skipped' and job.get('skip_source') != 'match_threshold'):
+                return
+            async with semaphore:
+                try:
+                    assessment = current_assessment(job, profile, context) or await assess_job(job, profile, llm, context)
+                    if build_context(load_profile())['revision'] != context['revision']:
+                        raise ValueError('Candidate evidence or feedback changed; retry review.')
+                    revised = {**job, 'match_assessment': assessment}
+                    fields = {'match_assessment': assessment, 'match_review_error': None,
+                              **score_updates(revised, profile, context=context)}
+                    if not db.update_job(url, if_unchanged={'updated_at': job.get('updated_at')}, **fields):
+                        raise ValueError('Job changed during review; retry.')
+                    results.append({'url': url, 'score': fields['match_score']})
+                except Exception as exc:
+                    db.update_job(url, if_unchanged={'updated_at': job.get('updated_at')}, match_review_error=str(exc))
+                    results.append({'url': url, 'error': str(exc)})
+        await asyncio.gather(*(review(u, j) for u, j in db.read_jobs().items()))
+        return {'success': not any('error' in r for r in results),
+                'reviewed': sum('score' in r for r in results), 'results': results}
 
 
 @router.get("/applications")

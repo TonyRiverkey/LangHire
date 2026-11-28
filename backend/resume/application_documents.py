@@ -108,8 +108,16 @@ def inputs_hash(job, mode, letter):
 def validated_documents(job):
     from engine.matching import match_score, minimum_match_score
     minimum = minimum_match_score()
-    if match_score(job, load_profile()) < minimum:
+    score = match_score(job, load_profile())
+    if score is None:
+        raise ValueError('Review the match against current candidate evidence and preferences first.')
+    if score < minimum:
         raise ValueError(f'This job is below the {minimum}% minimum match score. It cannot be approved or applied to.')
+    assessment = job.get('match_assessment') or {}
+    unresolved = [c['reason'] for c in assessment.get('constraints', []) if c['status'] != 'pass'
+                  and c['kind'] != 'availability']
+    if unresolved or assessment.get('breakdown', {}).get('blockers'):
+        raise ValueError('Resolve eligibility checks before approval: ' + '; '.join(unresolved or assessment['breakdown']['blockers']))
     record = job.get("application_documents") or {}
     if not record.get("reviewed"):
         raise ValueError("Prepare and review the application documents for this job first.")

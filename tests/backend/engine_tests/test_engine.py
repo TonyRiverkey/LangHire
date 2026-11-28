@@ -22,16 +22,16 @@ PROFILE = {
 }
 
 
-def test_match_score_prefers_relevant_jobs():
+def test_keyword_overlap_is_not_a_verified_match():
     good = {"title": "Senior Data Analyst", "location": "Austin, TX",
             "description": "We need SQL, Python and Tableau dashboards."}
     bad = {"title": "Forklift Operator", "location": "Boston, MA", "description": "Operate forklifts."}
-    assert matching.match_score(good, PROFILE) > 70
-    assert matching.match_score(bad, PROFILE) < 30
+    assert matching.match_score(good, PROFILE) is None
+    assert matching.match_score(bad, PROFILE) is None
 
 
 def test_match_score_handles_missing_fields():
-    assert 0 <= matching.match_score({}, {}) <= 100
+    assert matching.match_score({}, {}) is None
 
 
 # ── ATS fast path ───────────────────────────────────────────────────────────

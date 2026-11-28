@@ -164,6 +164,16 @@ export interface Job {
   tailored_resume_path?: string;
   /** How well the job fits the profile, 0-100 (null when not scored yet). */
   match_score?: number | null;
+  match_review_status?: "current" | "needs_review";
+  match_review_error?: string | null;
+  match_assessment?: {
+    summary: string;
+    breakdown: { score: number; experience: number; preference: number; practical: number;
+      rated_by_candidate: boolean; blockers: string[]; unknowns: string[] };
+    requirements: { quote: string; importance: string; coverage: string; reason: string }[];
+    constraints: { kind: string; status: string; reason: string }[];
+    preferences: { kind: string; value: number; reason: string }[];
+  };
   skip_reason?: string | null;
 }
 

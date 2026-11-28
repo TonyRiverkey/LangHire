@@ -35,6 +35,7 @@ import {
   refineTailoredResume,
   getTailoredResumeContent,
   openLocalFile,
+  reviewJobMatches,
 } from "../../lib/api";
 import { markStart, measureAndTrack } from "../../lib/perf";
 import type { Job, JobStats, TailorOptions } from "../../lib/types";
@@ -76,6 +77,7 @@ export default function PendingTab({ onJobsChanged, stats }: PendingTabProps) {
 
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reviewingMatches, setReviewingMatches] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("");
 
@@ -400,6 +402,26 @@ export default function PendingTab({ onJobsChanged, stats }: PendingTabProps) {
 
   return (
     <div>
+      <div className="card mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm">
+          <p className="font-semibold">Evidence and preference matching</p>
+          <p className="text-muted-foreground">60% requirement coverage · 30% interest · 10% practical fit. Unverified details remain open checks.</p>
+          <p className="text-muted-foreground">Review uses your configured AI provider and includes automatically skipped jobs.</p>
+        </div>
+        <button className="btn-secondary" disabled={reviewingMatches} onClick={async () => {
+          setReviewingMatches(true);
+          try {
+            const result = await reviewJobMatches();
+            const errors = result.results.filter(r => r.error);
+            setNotice({ kind: errors.length ? "error" : "info", text:
+              `Reviewed ${result.reviewed} jobs.${errors.length ? ` ${errors.length} need retry: ${errors[0].error}` : " Rankings updated."}` });
+            fetchJobs(true);
+            onJobsChanged();
+          } catch (error) {
+            setNotice({ kind: "error", text: error instanceof Error ? error.message : "Match review failed. Please retry." });
+          } finally { setReviewingMatches(false); }
+        }}>{reviewingMatches ? "Reviewing matches…" : "Review matches"}</button>
+      </div>
       {/* Tailoring Options Panel */}
       <div className="card mb-4">
         <button
@@ -598,10 +620,10 @@ export default function PendingTab({ onJobsChanged, stats }: PendingTabProps) {
                           {hasScore && (
                             <span
                               data-testid="match-score"
-                              title={t("jobItem.matchTitle")}
+                              title="Suitability score, not an interview probability"
                               className={`px-2 py-0.5 rounded-full text-[10px] font-semibold flex-shrink-0 ${matchScoreClass(job.match_score as number)}`}
                             >
-                              {t("jobItem.match", { score: Math.round(job.match_score as number) })}
+                              {Math.round(job.match_score as number)}/100 fit
                             </span>
                           )}
                           {job.easy_apply && (
@@ -621,6 +643,17 @@ export default function PendingTab({ onJobsChanged, stats }: PendingTabProps) {
                           {job.location || "—"}
                         </p>
                         <p className="mt-1 text-sm text-foreground">Salary: <span>{job.salary || "Not stated"}</span></p>
+                        {job.match_review_status === "needs_review" && <p className="mt-1 text-sm text-muted-foreground">Match needs review against current evidence and preferences.</p>}
+                        {job.match_review_error && <p role="alert" className="mt-1 text-sm text-red-600">Match review failed: {job.match_review_error}</p>}
+                        {job.match_assessment && job.match_review_status === "current" && (
+                          <details className="mt-2 text-sm text-muted-foreground">
+                            <summary className="cursor-pointer text-foreground">Why this match? Experience, interest and open checks</summary>
+                            <p className="mt-2">{job.match_assessment.summary}</p>
+                            <p>Evidence coverage: {job.match_assessment.breakdown.experience}/100 · Interest: {job.match_assessment.breakdown.preference}/100 ({job.match_assessment.breakdown.rated_by_candidate ? "your rating" : "estimated from feedback"}) · Practical fit: {job.match_assessment.breakdown.practical}/100</p>
+                            <ul className="my-2 space-y-1">{job.match_assessment.constraints.map(c => <li key={c.kind}><strong>{c.kind}: {c.status}</strong> — {c.reason}</li>)}</ul>
+                            <ul className="space-y-2">{job.match_assessment.requirements.map((r, i) => <li key={i}><strong>{r.importance} · {r.coverage}</strong>: “{r.quote}”<br />{r.reason}</li>)}</ul>
+                          </details>
+                        )}
                         {job.fit_review && (
                           <details className="mt-2 text-sm text-muted-foreground">
                             <summary className="cursor-pointer text-foreground">Fit review and profile questions</summary>

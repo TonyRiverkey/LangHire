@@ -171,6 +171,12 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
             return "Skipped: closure, role or location is unsuitable or unverified."
         job.update(fit_review=review, salary=review["salary"]["evidence"], search_title=title,
                    status="pending", collected_at=datetime.now(timezone.utc).isoformat())
+        from engine.match_review import assess_job
+        try:
+            job['match_assessment'] = await assess_job(job, profile, llm)
+        except Exception as exc:
+            job['match_review_error'] = str(exc)
+            events.warn('Saved posting needs an evidence/preference match review.')
         job.update(score_updates(job, profile))
         if db.add_jobs([job]) != 1:
             entry["duplicates"] += 1

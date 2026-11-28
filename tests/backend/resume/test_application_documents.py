@@ -13,6 +13,8 @@ PRODUCTION_GENERATE_LETTER = documents.generate_letter
 
 @pytest.fixture
 def workflow(data_dir, monkeypatch):
+    # PDF approval tests isolate eligibility, covered in test_match_review.py.
+    monkeypatch.setattr('engine.matching.match_score', lambda *_: 80)
     source = data_dir / "source.pdf"
     documents.text_pdf("Candidate Resume\nReal HR experience", source)
     save_settings({"resume_path": str(source)})
@@ -205,7 +207,8 @@ async def test_worker_blocks_unreviewed_documents_before_browser_start(workflow,
     browser.assert_not_called()
 
 
-def test_fork_job_evidence_and_approval_survive_legacy_import(data_dir):
+def test_fork_job_evidence_and_approval_survive_legacy_import(data_dir, monkeypatch):
+    monkeypatch.setattr('engine.matching.match_score', lambda *_: 80)
     import json
 
     from core import db

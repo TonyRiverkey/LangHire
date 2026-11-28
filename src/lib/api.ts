@@ -291,6 +291,11 @@ export async function rescoreJobs() {
   return request<{ success: boolean; rescored: number }>("/jobs/rescore", { method: "POST" });
 }
 
+export async function reviewJobMatches() {
+  return request<{ success: boolean; reviewed: number; results: { url: string; score?: number; error?: string }[] }>(
+    "/jobs/review-matches", { method: "POST" });
+}
+
 /** Application records (answers given, resume, screenshot, outcome, cost), newest first. */
 export async function getApplications(params?: { jobUrl?: string; limit?: number }) {
   const qs = new URLSearchParams();
