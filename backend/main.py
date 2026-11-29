@@ -189,7 +189,9 @@ async def _validation_error(request, exc: RequestValidationError):
     return JSONResponse({"ok": False, "error": {"code": "invalid_request", "message": message}}, status_code=400)
 
 
-for _router in (system.router, settings_api.router, jobs.router, runs.router, auth_api.router,
+from api import employer_accounts as employer_accounts_api
+
+for _router in (system.router, settings_api.router, jobs.router, runs.router, auth_api.router, employer_accounts_api.router,
                 memory_api.router, content.router, plugins.router, application_documents.router,
                 main_resume.router):
     app.include_router(_router)

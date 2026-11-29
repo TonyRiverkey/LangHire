@@ -88,7 +88,8 @@ def test_apply_task_manual_job_goes_direct(data_dir):
     task = prompts.build_apply_task(job, {}, {}, "/r.pdf", "", has_password=False, gmail_otp=True, blocked=["x.com"])
     assert task.startswith("Go to https://jobs.lever.co/acme/1")
     assert "never invent one" in task
-    assert "mail.google.com" in task
+    assert "verify_employer_email" in task
+    assert "Do not navigate Gmail" in task
     assert "x.com" in task
 
 

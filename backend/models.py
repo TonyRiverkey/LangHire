@@ -112,6 +112,8 @@ class SettingsBody(_Open):
     max_run_cost_usd: float = 5.0
     browser_cdp_url: str = ""
     email_otp_via_gmail: bool = False
+    employer_accounts_enabled: bool = False
+    verification_mailbox: str = Field(default='', max_length=254)
     test_mode: bool = False
     minimum_match_score: int = Field(default=0, ge=0, le=100)
 

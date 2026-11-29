@@ -294,6 +294,8 @@ async def apply_to_job(job: dict, *, profile: dict, qa: dict, applied_labels: li
     memory_ctx = sc.build_memory_context(profile, qa, applied_labels, job_url=url, include_tracking=False)
     creds = sc.sensitive_data()
     has_password = bool((creds.get("password") or "").strip())
+    if settings.get('employer_accounts_enabled'):
+        has_password = False  # employer-scoped tools replace the shared legacy password
     sensitive = {
         "email": (profile.get("email") or creds.get("email") or "").strip(),
         "account_email": (creds.get("email") or profile.get("email") or "").strip(),
@@ -318,7 +320,7 @@ async def apply_to_job(job: dict, *, profile: dict, qa: dict, applied_labels: li
     if cover_path:
         task += " Use upload_cover_letter for the approved separate cover letter. Use the job-specific letter text for text fields."
     report = AgentReport()
-    tools = build_apply_tools(report, profile, resume_path, reviewed=True, cover_path=cover_path)
+    tools = build_apply_tools(report, profile, resume_path, reviewed=True, cover_path=cover_path, job_url=url)
 
     def check_review() -> None:
         current = db.get_job(url)

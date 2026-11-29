@@ -96,19 +96,24 @@ def engine_rules(*, has_password: bool, gmail_otp: bool, blocked: list[str]) -> 
         "with missing_info=['CAPTCHA on <site>'] so the user can finish it.",
         "",
         "ACCOUNTS:",
-        "- Never wait or poll for the user to log in manually, whatever earlier instructions say: if a login is "
-        "required and you are not signed in, report outcome=needs_input naming the site to log in to.",
-        "- Prefer applying as a guest. 'Sign in with Google/LinkedIn' is fine when it is offered.",
+        "- Prefer applying as a guest. Never use a Google/LinkedIn identity unless it matches the candidate.",
+        "- If sign-in is required, call sign_in_employer_account with this employer's email/password field indices. "
+        "It only fills an explicitly saved, employer-scoped account. Never use one employer's password elsewhere.",
+        "- If an account needs first-time setup, report outcome=needs_input naming the employer sign-in URL. "
+        "The user prepares a unique password in Settings and completes new-password entry and account terms. "
+        "Never invent or reset a password, accept account terms, or silently create a duplicate account.",
     ]
     if has_password:
-        lines.append("- To log in or create an account, use <secret>account_email</secret> and <secret>password</secret>.")
+        lines.append("- Legacy credentials, when explicitly configured for this job site, may be used to sign in: "
+                     "<secret>account_email</secret> and <secret>password</secret>. Never reuse them to create another employer account.")
     else:
         lines.append("- No account password is configured: never invent one. If an account is required, report "
                      "outcome=needs_input with missing_info=['Account password for this site'].")
     if gmail_otp:
         lines += [
-            "- If a site sends a verification code by email, open https://mail.google.com in a new tab, read only the "
-            "newest message containing the code, enter it, and close the tab. Do not open any other email.",
+            "- For email verification call verify_employer_email. Give the code field and Verify button indices "
+            "for a code, or omit both for an activation link. Do not navigate Gmail, read messages, or copy codes yourself. "
+            "If the tool cannot confirm the mailbox, sender, recipient, time or destination, report needs_input.",
         ]
     else:
         lines.append("- If a site requires an emailed verification code, report outcome=needs_input with "

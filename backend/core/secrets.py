@@ -63,6 +63,10 @@ def backend() -> str:
     return "keychain" if _get_keyring() else "file"
 
 
+def employer_backend() -> str:
+    return 'keychain' if _get_keyring() else 'unavailable'
+
+
 def _file_path() -> Path:
     return _data_dir() / "secrets.json"
 
@@ -89,20 +93,28 @@ def _write_file(data: dict) -> None:
     replace_file(tmp, p)
 
 
-def get_secret(name: str) -> str:
+def get_secret(name: str, *, require_keychain: bool = False) -> str:
     kr = _get_keyring()
     if kr:
         try:
             value = kr.get_password(SERVICE, name)
             if value:
                 return value
+            if require_keychain:
+                return ''
         except Exception as e:
+            if require_keychain:
+                raise ValueError('The OS credential store could not read this employer password.') from None
             _log.warning(f"keyring read failed for {name}: {type(e).__name__}")
+    if require_keychain:
+        raise ValueError('An OS credential store is required for employer passwords.')
     with _lock:  # also covers values written to the fallback after a keyring failure
         return _read_file().get(name, "")
 
 
-def set_secret(name: str, value: str) -> None:
+def set_secret(name: str, value: str, *, require_keychain: bool = False) -> None:
+    if name.startswith('employer.'):
+        require_keychain = True
     kr = _get_keyring()
     if kr:
         try:
@@ -110,12 +122,19 @@ def set_secret(name: str, value: str) -> None:
                 kr.set_password(SERVICE, name, value)
             else:
                 try:
-                    kr.delete_password(SERVICE, name)
+                    if not require_keychain or kr.get_password(SERVICE, name):
+                        kr.delete_password(SERVICE, name)
                 except Exception:
+                    if require_keychain:
+                        raise
                     pass
             return
         except Exception as e:
+            if require_keychain:
+                raise ValueError('The OS credential store could not save this employer password.') from None
             _log.warning(f"keyring write failed for {name}: {type(e).__name__}; using file")
+    if require_keychain:
+        raise ValueError('An OS credential store is required for employer passwords.')
     with _lock:
         data = _read_file()
         if value:
@@ -169,4 +188,6 @@ def merge_llm_secrets(settings: dict) -> dict:
 def all_secret_names(llm_settings: dict) -> list[str]:
     names = [f"llm.{p}.{k}" for p, k in llm_secret_names(llm_settings)]
     names.append("site.password")
+    from core.employer_accounts import list_accounts, secret_name
+    names.extend(secret_name(account['id']) for account in list_accounts())
     return names

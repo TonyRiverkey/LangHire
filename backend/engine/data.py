@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from core import db, secrets
+from core.employer_accounts import list_accounts
 from core.config import get_data_dir, load_llm_settings, load_profile, load_settings
 from core import shared_config as sc
 
@@ -62,6 +63,7 @@ def export_all() -> dict:
         "exported_at": db.now_iso(),
         "profile": load_profile(),
         "settings": settings,
+        "employer_accounts": list_accounts(),
         "llm_settings": _strip_secrets(load_llm_settings()),
         "jobs": list(db.read_jobs().values()),
         "applications": db.list_applications(limit=100000),

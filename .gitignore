@@ -19,6 +19,7 @@ src-tauri/gen/
 
 # ── User Data (sensitive / personal) ──────────────────────────────────────
 candidate_profile.json
+employer_accounts.json
 qa_repository.json
 jobs.json
 applied_jobs.json

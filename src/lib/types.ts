@@ -125,6 +125,8 @@ export interface AppSettings {
   browser_cdp_url?: string;
   /** Let the agent read the newest verification-code email in Gmail. */
   email_otp_via_gmail?: boolean;
+  employer_accounts_enabled?: boolean;
+  verification_mailbox?: string;
   /** Fill and click Submit, but stop the request in the browser (nothing is sent). */
   test_mode?: boolean;
 }

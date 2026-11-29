@@ -3,6 +3,7 @@ import { Save, FolderOpen, X, Upload, Trash2, Sun, Moon, Monitor, Download, Aler
 import { getSettings, saveSettings, getPlugins, togglePlugin, removePlugin, previewPlugin, importPlugin, deleteAllData, exportAllData, checkHealth } from "../lib/api";
 import PluginReviewPanel from "../components/PluginReviewPanel";
 import LoginCards from "../components/LoginCards";
+import EmployerAccounts from "../components/EmployerAccounts";
 import { setTelemetryEnabled as setAnalyticsTelemetry, hasTelemetryConsent } from "../lib/analytics";
 import { clearLocalAppData, restartApp, exportFileName, downloadJson } from "../lib/privacy";
 import { getStoredTheme, setTheme, type ThemeMode } from "../lib/theme";
@@ -70,6 +71,8 @@ export default function SettingsPage() {
   const [maxRunCost, setMaxRunCost] = useState<number>(DEFAULT_MAX_RUN_COST_USD);
   const [browserCdpUrl, setBrowserCdpUrl] = useState("");
   const [emailOtpViaGmail, setEmailOtpViaGmail] = useState(false);
+  const [employerAccountsEnabled, setEmployerAccountsEnabled] = useState(false);
+  const [verificationMailbox, setVerificationMailbox] = useState("");
   const [testMode, setTestMode] = useState(false);
   const [secretsBackend, setSecretsBackend] = useState<"keychain" | "file" | null>(null);
 
@@ -106,6 +109,8 @@ export default function SettingsPage() {
         setMaxRunCost(numberOr(data.max_run_cost_usd, DEFAULT_MAX_RUN_COST_USD));
         setBrowserCdpUrl(data.browser_cdp_url || "");
         setEmailOtpViaGmail(data.email_otp_via_gmail === true);
+        setEmployerAccountsEnabled(data.employer_accounts_enabled === true);
+        setVerificationMailbox(data.verification_mailbox || "");
         setTestMode(data.test_mode === true);
       }),
       getPlugins().then((res) => setPlugins(res.plugins || [])),
@@ -256,7 +261,7 @@ export default function SettingsPage() {
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, settingsLoaded, resumePath, blockedDomains, email, password, maxFailures, dailyApplyCap, minimumMatchScore, maxRunCost,
-      browserCdpUrl, emailOtpViaGmail]);
+      browserCdpUrl, emailOtpViaGmail, employerAccountsEnabled, verificationMailbox]);
 
   const handleSave = async () => {
     if (!settingsLoaded) return;
@@ -275,6 +280,8 @@ export default function SettingsPage() {
         max_run_cost_usd: maxRunCost,
         browser_cdp_url: browserCdpUrl.trim(),
         email_otp_via_gmail: emailOtpViaGmail,
+        employer_accounts_enabled: employerAccountsEnabled,
+        verification_mailbox: verificationMailbox.trim(),
         test_mode: testMode,
       });
       setSaved(true);
@@ -369,8 +376,8 @@ export default function SettingsPage() {
       {/* Sensitive Data */}
       <Section title="Account Credentials">
         <p className="text-[13px] text-muted-foreground mb-4">
-          Used for creating accounts on external ATS platforms during applications.
-          Prefer using SSO (Sign in with LinkedIn/Google) when possible.
+          Use the candidate’s email for applications. Employer accounts below use separate passwords
+          and do not reuse this shared sign-in password.
         </p>
         {secretsBackend === "keychain" && (
           <p data-testid="secrets-backend" className="text-[13px] text-green-700 mb-4 flex items-center gap-1.5">
@@ -384,16 +391,22 @@ export default function SettingsPage() {
         )}
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label className="block text-sm font-semibold text-foreground mb-1.5">Email</label>
-            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+            <label htmlFor="application-account-email" className="block text-sm font-semibold text-foreground mb-1.5">Email</label>
+            <input id="application-account-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)}
               className="input-base" />
           </div>
-          <div>
+          {!employerAccountsEnabled && <div>
             <label className="block text-sm font-semibold text-foreground mb-1.5">Password</label>
             <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
               className="input-base" />
-          </div>
+          </div>}
         </div>
+      </Section>
+
+      <Section title="Employer accounts">
+        <EmployerAccounts enabled={employerAccountsEnabled} onEnabledChange={setEmployerAccountsEnabled}
+          mailbox={verificationMailbox} onMailboxChange={setVerificationMailbox} email={email}
+          secureStore={secretsBackend === "keychain"} />
       </Section>
 
       {/* Agent Settings */}

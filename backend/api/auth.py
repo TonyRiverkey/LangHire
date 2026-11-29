@@ -60,12 +60,20 @@ def _services() -> dict[str, dict]:
             out[p.name] = {"login_url": p.login_url, "cookies": cookies, "display_name": p.display_name,
                            "countries": list(p.countries)}
     out["gmail"] = {**GMAIL, "display_name": "Gmail", "countries": ["ALL"]}
+    from core.employer_accounts import list_accounts
+    try:
+        employer_accounts = list_accounts()
+    except ValueError:
+        employer_accounts = []  # the account settings endpoint reports the metadata problem
+    for account in employer_accounts:
+        out['employer-' + account['id']] = {'login_url': account['url'], 'cookies': [],
+            'display_name': account['employer'], 'countries': ['ALL']}
     return out
 
 
 @router.get("/auth/status")
 async def auth_status():
-    services = _services()
+    services = {name: service for name, service in _services().items() if not name.startswith('employer-')}
     result = {name: {"logged_in": False, "display_name": s["display_name"], "countries": s.get("countries", ["ALL"])}
               for name, s in services.items()}
     cookies_db = cookies_path(browser_profile_dir())

@@ -77,7 +77,7 @@ class AgentReport:
 
 
 def build_apply_tools(report: AgentReport, profile: dict, resume_path: str = "", *,
-                      reviewed: bool = False, cover_path: str = ""):
+                      reviewed: bool = False, cover_path: str = "", job_url: str = ""):
     """Tools for an application agent; results land in `report`."""
     from browser_use import Tools
     from browser_use.agent.views import ActionResult
@@ -158,6 +158,9 @@ def build_apply_tools(report: AgentReport, profile: dict, resume_path: str = "",
             return await attach(browser_session, cover_path, cover_letter=True)
 
     _guard_file_inputs(tools)
+    if job_url:
+        from .account_actions import register_account_actions
+        register_account_actions(tools, job_url)
     return tools
 
 
