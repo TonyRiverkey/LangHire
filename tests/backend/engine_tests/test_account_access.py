@@ -38,6 +38,14 @@ async def test_login_does_not_return_password(application, caplog):
     assert 'Private-password-123!' not in result + caplog.text
 
 
+async def test_login_uses_explicit_username_and_keeps_contact_email(application, monkeypatch):
+    browser, page, nodes, elements = application
+    monkeypatch.setattr(accounts, 'account_for_job', lambda *args: {**ACCOUNT, 'username': 'candidate'})
+    await access.fill_login(browser, 'job1', 1, 2)
+    elements[1].fill.assert_awaited_once_with('candidate')
+    assert ACCOUNT['email'] == 'candidate@example.com'
+
+
 async def test_signup_fields_never_receive_a_saved_password(application):
     browser, page, nodes, elements = application
     page.evaluate.return_value = 'true'

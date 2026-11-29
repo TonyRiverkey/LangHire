@@ -141,6 +141,14 @@ def test_token_query_is_not_persisted(vault, data_dir):
     assert 'private-token' not in (data_dir / 'employer_accounts.json').read_text()
 
 
+def test_username_can_differ_from_email_without_replacing_password(vault):
+    account = prepare(password='Existing-password-1')
+    updated = accounts.update_username(account['id'], 'candidate')
+    assert accounts.get_account(account['id'])['username'] == 'candidate'
+    assert updated['email'] == 'candidate@example.com'
+    assert accounts.password_for(updated) == 'Existing-password-1'
+
+
 def test_account_api_returns_only_metadata_and_copy_status(vault, monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

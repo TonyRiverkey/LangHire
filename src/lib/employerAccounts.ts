@@ -7,6 +7,7 @@ export interface EmployerAccount {
   scope: string;
   url: string;
   email: string;
+  username?: string;
   job_urls: string[];
   sender_domains: string[];
   status: "setup_required" | "ready" | "verification_required" | "needs_attention";

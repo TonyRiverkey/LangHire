@@ -28,6 +28,7 @@ function AccountRow({ account, refresh }: { account: EmployerAccount; refresh: (
       <div className="min-w-0">
         <p className="font-semibold text-sm">{account.employer}</p>
         <p className="mt-1 text-sm text-muted-foreground break-all">{account.email} · {account.scope}</p>
+        {account.username && account.username !== account.email && <p className="mt-1 text-sm text-muted-foreground">Sign-in username: {account.username}</p>}
         <p className="mt-1 text-sm">{account.status === "ready" ? "Account saved for future sign-ins" : "Finish account setup in the employer browser"}</p>
       </div>
       <div className="flex flex-wrap gap-2">

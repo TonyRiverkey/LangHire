@@ -78,7 +78,10 @@ def _read() -> dict:
             raise ValueError()
         required = {'id', 'employer', 'origin', 'scope', 'url', 'email', 'job_urls', 'sender_domains', 'status', 'created_at'}
         for key, record in records.items():
-            if not isinstance(record, dict) or not required <= record.keys() or set(record) - required - {'updated_at'}:
+            if not isinstance(record, dict) or not required <= record.keys() or set(record) - required - {'updated_at', 'username'}:
+                raise ValueError()
+            if 'username' in record and (not isinstance(record['username'], str) or not record['username'].strip()
+                    or len(record['username']) > 254 or any(ord(c) < 32 for c in record['username'])):
                 raise ValueError()
             origin, scope = account_scope(record['url'])
             ident = hashlib.sha256((scope + '\0' + record['email'].lower()).encode()).hexdigest()[:32]
@@ -202,6 +205,19 @@ def update_status(account_id: str, status: str) -> dict:
         record = get_account(account_id)
         records = _read()
         record = {**record, 'status': status, 'updated_at': datetime.now(timezone.utc).isoformat()}
+        records[account_id] = record
+        _write(records)
+        return record
+
+
+def update_username(account_id: str, username: str) -> dict:
+    username = username.strip()
+    if not username or len(username) > 254 or any(ord(c) < 32 for c in username):
+        raise ValueError('Enter a valid employer sign-in username.')
+    with _lock:
+        record = get_account(account_id)
+        records = _read()
+        record = {**record, 'username': username}
         records[account_id] = record
         _write(records)
         return record

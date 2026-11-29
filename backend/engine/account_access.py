@@ -137,7 +137,7 @@ async def fill_login(browser, job_url, email_index, password_index):
         raise ValueError('Choose the employer account email and password fields.')
     if not accounts.same_scope(await page.get_url(), account):
         raise ValueError('Employer sign-in address changed. No credentials were entered.')
-    await email_element.fill(account['email'])
+    await email_element.fill(account.get('username') or account['email'])
     if not accounts.same_scope(await page.get_url(), account):
         raise ValueError('Employer sign-in address changed after entering the email. No password was entered.')
     await password_element.fill(accounts.password_for(account))

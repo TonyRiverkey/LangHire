@@ -25,6 +25,18 @@ class SendersRequest(BaseModel):
     sender_domains: list[str] = Field(max_length=10)
 
 
+class UsernameRequest(BaseModel):
+    username: str = Field(min_length=1, max_length=254)
+
+
+@router.put('/{account_id}/username')
+def account_username(account_id: str, body: UsernameRequest):
+    try:
+        return accounts.update_username(account_id, body.username)
+    except ValueError as error:
+        raise HTTPException(400, str(error)) from None
+
+
 @router.get('')
 def list_accounts():
     try:
