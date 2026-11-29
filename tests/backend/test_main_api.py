@@ -439,7 +439,7 @@ class TestMemoryAndQA:
 
         async def fake(url, timeout=10.0):
             return {"title": "Data Analyst", "company": "Twilio", "location": "Bengaluru, IN",
-                    "description": "SQL, Python, dashboards"}
+                    "description": "SQL, Python, dashboards", "posted_at": "2026-11-20T00:00:00+00:00"}
         monkeypatch.setattr("engine.job_meta.fetch_job_meta", fake)
         resp = auth_client.post("/jobs/add", json={"url": "https://boards.greenhouse.io/twilio/jobs/1",
                                                    "company": "Twilio Inc"}).json()
@@ -447,6 +447,19 @@ class TestMemoryAndQA:
         job = db.get_job("https://boards.greenhouse.io/twilio/jobs/1")
         assert job["title"] == "Data Analyst" and job["description"].startswith("SQL")
         assert job["company"] == "Twilio Inc"            # what the user typed wins
+        assert job["posted_at"] == "2026-11-20T00:00:00+00:00"
+
+    def test_jobs_read_dates_from_saved_evidence_without_mutating_storage(self, auth_client):
+        from core import db
+        url = "https://www.linkedin.com/jobs/view/1234567890/"
+        db.add_jobs([{"url": url, "title": "HR Partner", "source_metadata": "Victoria · Reposted 2 days ago",
+                      "collected_at": "2026-11-25T12:00:00Z"}])
+        result = auth_client.get("/jobs").json()[0]
+        assert result["posted_at"] == "2026-11-23T12:00:00+00:00"
+        assert result["posted_at_estimated"] is True
+        assert result["reposted"] is True
+        assert "posted_at" not in db.get_job(url)
+        assert auth_client.get("/jobs").json()[0]["posted_at"] == result["posted_at"]
 
     def test_answering_requeues_jobs_waiting_on_it(self, auth_client):
         from api.common import get_memory_store

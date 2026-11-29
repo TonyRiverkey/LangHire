@@ -128,5 +128,16 @@
     "done": "{{count}} curriculum adattati.",
     "done_one": "1 curriculum adattato.",
     "withFailures": "{{done}} adattati, {{failed}} non riusciti."
+  },
+  "postingAge": {
+    "posted": "Pubblicato il {{date}}",
+    "reposted": "Ripubblicato il {{date}}",
+    "age": "{{age}} fa",
+    "estimatedAge": "{{age}} fa (stima)",
+    "lessThanDay": "meno di un giorno",
+    "days_one": "1 giorno",
+    "days_other": "{{count}} giorni",
+    "originalUnknown": "Data di apertura originale sconosciuta",
+    "unknown": "Data di pubblicazione non disponibile"
   }
 }

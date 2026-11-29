@@ -470,11 +470,13 @@ def test_job_meta_reads_jsonld_then_opengraph():
     {"@context":"https://schema.org","@type":"JobPosting","title":"Billing Operations Analyst",
      "hiringOrganization":{"@type":"Organization","name":"Twilio"},
      "jobLocation":{"@type":"Place","address":{"addressLocality":"Bengaluru","addressCountry":"IN"}},
+     "datePosted":"2026-11-20",
      "description":"&lt;p&gt;Own &lt;b&gt;billing&lt;/b&gt; ops.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;SQL&lt;/li&gt;&lt;/ul&gt;"}
     </script></head></html>"""
     m = parse_job_html(ld)
     assert m["title"] == "Billing Operations Analyst" and m["company"] == "Twilio"
     assert m["location"] == "Bengaluru, IN"
+    assert m["posted_at"] == "2026-11-20T00:00:00+00:00"
     assert "billing" in m["description"] and "SQL" in m["description"] and "<" not in m["description"]
 
     graph = '<script type="application/ld+json">{"@graph":[{"@type":"WebPage"},' \

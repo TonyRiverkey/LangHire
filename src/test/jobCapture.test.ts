@@ -15,6 +15,7 @@ it("captures the selected panel and full DOM description without copying other p
       <div class="job-details-jobs-unified-top-card__company-name">Example Employer</div>
       <div class="job-details-jobs-unified-top-card__primary-description-container">Victoria, BC</div>
       <button class="jobs-apply-button">Easy Apply</button>
+      <time datetime="2026-11-20">1 week ago</time>
     </div>
     <div id="job-details">Beginning of posting. <span>Final qualifications and salary.</span></div>
     <aside>Recommended payroll job. Unrelated salary.</aside>`;
@@ -24,6 +25,7 @@ it("captures the selected panel and full DOM description without copying other p
   expect(result.location).toBe("Victoria, BC");
   expect(result.search_location).toContain("Victoria");
   expect(result.easy_apply).toBe(true);
+  expect(result.posted_at).toBe("2026-11-20");
   expect(result.source_job_url).toBe("https://www.linkedin.com/jobs/view/1234567890/");
   expect(result.description).toContain("Final qualifications and salary.");
   expect(result.description).not.toContain("Unrelated salary");

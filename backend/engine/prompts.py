@@ -170,7 +170,7 @@ def build_collect_task(plugin: PluginConfig, title: str, locations: list[str], m
         "",
         "RECORDING JOBS:",
         "- For every job you find, call record_job_listing once with title, company, location, the full job URL "
-        "and whether the board's quick-apply flow is offered. (The @@JOB_FOUND memory format also still works.)",
+        "and whether the board's quick-apply flow is offered. Include posted_at or posting_date_text only when shown by the source; never guess a date. (The @@JOB_FOUND memory format also still works.)",
         "- Do NOT apply to any job — only collect listings.",
     ]
     if languages:

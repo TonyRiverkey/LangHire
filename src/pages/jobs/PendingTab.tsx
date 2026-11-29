@@ -23,6 +23,7 @@ import ApplyTimeline from "../../components/ApplyTimeline";
 import InlineNotice, { type Notice } from "../../components/InlineNotice";
 import { applyTimelineEvent, type JobTimeline } from "../../lib/timeline";
 import JobStatusBadge from "../../components/JobStatusBadge";
+import JobPostingAge from "../../components/JobPostingAge";
 import { sortJobs, type JobSort } from "../../lib/jobSort";
 import {
   getJobs,
@@ -643,6 +644,7 @@ export default function PendingTab({ onJobsChanged, stats }: PendingTabProps) {
                           {job.location || "—"}
                         </p>
                         <p className="mt-1 text-sm text-foreground">Salary: <span>{job.salary || "Not stated"}</span></p>
+                        <JobPostingAge job={job} />
                         {job.match_review_status === "needs_review" && <p className="mt-1 text-sm text-muted-foreground">Match needs review against current evidence and preferences.</p>}
                         {job.match_review_error && <p role="alert" className="mt-1 text-sm text-red-600">Match review failed: {job.match_review_error}</p>}
                         {job.match_assessment && job.match_review_status === "current" && (

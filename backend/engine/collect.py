@@ -16,6 +16,7 @@ from typing import Any
 
 from core import db
 from core.config import load_profile, load_settings
+from core.job_dates import posting_date_fields
 from core import shared_config as sc
 from core.agent_logger import on_step as _log_step, on_done as _log_done, log_run_start as _log_start
 
@@ -82,6 +83,7 @@ async def collect_for_title(plugin, title: str, profile: dict, *, max_jobs: int,
                 "location": (j.get("location") or "").strip(), "easy_apply": j.get("easy_apply"),
                 "source": plugin.name, "search_title": title, "status": "pending",
                 "collected_at": now, "applied_at": None, "error": None,
+                **posting_date_fields(j, observed_at=now),
             }
             job.update(score_updates(job, profile))
             new.append(job)

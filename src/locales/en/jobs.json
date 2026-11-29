@@ -128,5 +128,16 @@
     "done": "Tailored {{count}} resumes.",
     "done_one": "Tailored 1 resume.",
     "withFailures": "Tailored {{done}}, {{failed}} failed."
+  },
+  "postingAge": {
+    "posted": "Posted {{date}}",
+    "reposted": "Reposted {{date}}",
+    "age": "{{age}} ago",
+    "estimatedAge": "{{age}} ago (estimated)",
+    "lessThanDay": "less than a day",
+    "days_one": "1 day",
+    "days_other": "{{count}} days",
+    "originalUnknown": "Original opening date unknown",
+    "unknown": "Posting date unavailable"
   }
 }

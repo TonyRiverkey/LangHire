@@ -20,6 +20,10 @@ LINKEDIN_CARDS_JS = r"""() => {
     'ul.jobs-search__results-list li, div.base-card, li.jobs-search-results__list-item, div.job-card-container, li[data-occludable-job-id], [role="button"][componentkey^="job-card-component-ref-"]');
   const out = [], seen = new Set();
   const txt = el => el ? el.innerText.replace(/\s+/g, ' ').trim() : '';
+  const dates = el => ({
+    posted_at: el.querySelector('time[datetime]')?.getAttribute('datetime') || '',
+    posting_date_text: (txt(el).match(/\b(?:Reposted\s+)?\d+\+?\s+(?:minute|hour|day|week|month|year)s?\s+ago\b/i) || [''])[0],
+  });
   for (const c of cards) {
     const a = c.querySelector('a.base-card__full-link, a.job-card-list__title, a.job-card-container__link, a[href*="/jobs/view/"]');
     const id = c.getAttribute('componentkey')?.match(/^job-card-component-ref-(\d+)$/)?.[1];
@@ -29,7 +33,7 @@ LINKEDIN_CARDS_JS = r"""() => {
       seen.add(url);
       const lines = Array.from(c.querySelectorAll('p')).map(txt).filter(Boolean);
       out.push({url, title:(lines[0] || '').replace(/^(?:Selected,?\s*)/i,'').replace(/\s*\(Verified job\).*$/i,''),
-        company:lines[1] || '', location:lines[2] || '', easy_apply:/easy apply/i.test(c.innerText || '')});
+        company:lines[1] || '', location:lines[2] || '', easy_apply:/easy apply/i.test(c.innerText || ''), ...dates(c)});
       continue;
     }
     if (!a || !a.href || seen.has(a.href)) continue;
@@ -40,6 +44,7 @@ LINKEDIN_CARDS_JS = r"""() => {
       company: txt(c.querySelector('.base-search-card__subtitle, .job-card-container__primary-description, .artdeco-entity-lockup__subtitle')),
       location: txt(c.querySelector('.job-search-card__location, .job-card-container__metadata-item, .artdeco-entity-lockup__caption')),
       easy_apply: /easy apply/i.test(c.innerText || ''),
+      ...dates(c),
     });
   }
   return JSON.stringify(out);

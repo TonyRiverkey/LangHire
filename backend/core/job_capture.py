@@ -1,7 +1,10 @@
 """Capture the selected LinkedIn posting; never use agent memory as its source."""
 import json
 import re
+from datetime import datetime, timezone
 from urllib.parse import parse_qs, urlsplit
+
+from .job_dates import posting_date_fields
 
 
 CAPTURE_SCRIPT = r"""() => {
@@ -25,6 +28,7 @@ CAPTURE_SCRIPT = r"""() => {
     const expand = aiDescription.parentElement.querySelector('[data-testid="expandable-text-button"]');
     return {page_url:window.location.href, title:titleText, company:companyName,
       location:metadata.split('·')[0].trim(), metadata:text(header), description:text(aiDescription),
+      posted_at:header?.querySelector('time[datetime]')?.getAttribute('datetime') || '',
       source_job_url:aiTitle.href, canonical_url:'', standalone_detail:false,
       description_collapsed:!!(expand && expand.getClientRects().length && /more/i.test(text(expand))),
       search_location:'', easy_apply:/easy apply/i.test(text(header))};
@@ -50,6 +54,7 @@ CAPTURE_SCRIPT = r"""() => {
   const canonical = /\/jobs\/view\//.test(window.location.pathname) && document.querySelector('link[rel="canonical"]');
   return {page_url: window.location.href, title: text(title), company: text(company),
     location: text(location), metadata: text(card), description: text(description),
+    posted_at:card?.querySelector('time[datetime]')?.getAttribute('datetime') || '',
     source_job_url: titleLink?.href || (/^\d+$/.test(detailId || '') ? 'https://www.linkedin.com/jobs/view/' + detailId + '/' : '') || canonical?.href || '',
     canonical_url: canonical?.href || '',
     standalone_detail: /^\/jobs\/view\//.test(window.location.pathname) && Boolean(card && title && company && location && description),
@@ -206,6 +211,8 @@ def posting_from_snapshot(snapshot, expected_location, *, expected_url=None, sea
     return {"url": url, "title": snapshot["title"].strip(), "company": snapshot["company"].strip(),
             "location": snapshot["location"].strip(), "description": description,
             "description_source": url, "source": "linkedin", "source_metadata": metadata,
+            **posting_date_fields({"posted_at": snapshot.get("posted_at"), "source_metadata": metadata},
+                                  observed_at=datetime.now(timezone.utc).isoformat()),
             "search_location": expected_location or "", "location_evidence": search_location,
             "easy_apply": snapshot.get("easy_apply") if type(snapshot.get("easy_apply")) is bool else None}
 

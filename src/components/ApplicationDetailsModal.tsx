@@ -3,6 +3,7 @@ import { X, Loader2, Image as ImageIcon, FileText, AlertTriangle } from "lucide-
 import { useTranslation } from "react-i18next";
 import { getApplications, openLocalFile } from "../lib/api";
 import type { ApplicationAnswer, ApplicationRecord, Job } from "../lib/types";
+import JobPostingAge from "./JobPostingAge";
 
 /** Answers below this confidence are flagged for the user to double-check. */
 const LOW_CONFIDENCE = 0.6;
@@ -101,6 +102,7 @@ export default function ApplicationDetailsModal({ job, onClose }: Props) {
               {job.title || job.url}
               {job.company ? ` · ${job.company}` : ""}
             </p>
+            <JobPostingAge job={job} />
           </div>
           <button
             onClick={onClose}

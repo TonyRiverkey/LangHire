@@ -39,6 +39,16 @@ def test_saved_description_is_page_text_not_model_memory():
     assert job["location_evidence"] == raw["search_location"]
 
 
+def test_posting_date_is_captured_from_header_evidence():
+    job = posting_from_snapshot(snapshot(metadata="Victoria · Reposted 2 days ago · 4 applicants"), "Victoria, BC")
+    assert job["posted_at_estimated"] is True
+    assert job["reposted"] is True
+    assert job["posting_date_text"] == "Reposted 2 days ago"
+    exact = posting_from_snapshot(snapshot(posted_at="2026-11-20"), "Victoria, BC")
+    assert exact["posted_at"] == "2026-11-20T00:00:00+00:00"
+    assert exact["posted_at_estimated"] is False
+
+
 @pytest.mark.parametrize("change", [{"description": "Short summary"}, {"company": ""},
     {"search_location": "Greater Vancouver Metropolitan Area"},
     {"metadata": "No longer accepting applications"}])

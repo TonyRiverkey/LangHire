@@ -19,6 +19,7 @@ import re
 import httpx
 
 from core.shared_config import validate_job_url
+from core.job_dates import posting_date_fields
 
 _log = logging.getLogger("engine")
 _UA = "Mozilla/5.0 (compatible; LangHire job details fetcher)"
@@ -78,6 +79,7 @@ def parse_job_html(page: str) -> dict:
             if not out["location"] and str(node.get("jobLocationType", "")).upper() == "TELECOMMUTE":
                 out["location"] = "Remote"
             out["description"] = _text(str(node.get("description") or ""))
+            out.update(posting_date_fields({"posted_at": node.get("datePosted")}))
             return out
 
     def meta(prop: str) -> str:

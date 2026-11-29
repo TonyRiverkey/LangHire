@@ -58,6 +58,8 @@ class JobListing(BaseModel):
     location: str = ""
     url: str = Field(description="Full canonical URL of the job posting")
     easy_apply: Optional[bool] = Field(default=None, description="True if the board's own quick-apply flow is offered")
+    posted_at: str = Field(default="", description="ISO posting date shown by the source, if available; never guess")
+    posting_date_text: str = Field(default="", description="Exact posting-age text shown by the source, e.g. 'Reposted 2 days ago'; empty if absent")
 
 
 @dataclass

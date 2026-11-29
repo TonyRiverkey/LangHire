@@ -149,6 +149,10 @@ export interface Job {
   source?: string;
   search_title?: string;
   collected_at?: string;
+  posted_at?: string | null;
+  posted_at_estimated?: boolean;
+  posting_date_text?: string;
+  reposted?: boolean;
   applied_at?: string;
   error?: string;
   description?: string;

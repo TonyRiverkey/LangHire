@@ -128,5 +128,16 @@
     "done": "已定制 {{count}} 份简历。",
     "done_one": "已定制 1 份简历。",
     "withFailures": "已定制 {{done}} 份,{{failed}} 份失败。"
+  },
+  "postingAge": {
+    "posted": "发布于 {{date}}",
+    "reposted": "重新发布于 {{date}}",
+    "age": "{{age}}前",
+    "estimatedAge": "约 {{age}}前（估计）",
+    "lessThanDay": "不到一天",
+    "days_one": "1 天",
+    "days_other": "{{count}} 天",
+    "originalUnknown": "首次开放日期未知",
+    "unknown": "发布日期不可用"
   }
 }

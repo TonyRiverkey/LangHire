@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from core import db
 from core.config import load_profile
+from core.job_dates import posting_date_fields
 from core.shared_config import validate_job_url
 from engine.matching import match_score, score_updates, minimum_match_score
 from models import JobAddRequest, JobsDeleteRequest, JobStatusUpdate
@@ -41,6 +42,7 @@ async def get_jobs(status: Optional[str] = Query(None), search: Optional[str] = 
         assessment = current_assessment(job, profile, context)
         job['match_score'] = match_score(job, profile, context)
         job['match_review_status'] = 'current' if assessment else 'needs_review'
+        job.update(posting_date_fields(job))
         result.append(job)
     result.sort(key=lambda j: j.get("collected_at") or "", reverse=True)
     return result[:limit]
@@ -116,6 +118,7 @@ async def add_job_manually(body: JobAddRequest):
         "company": body.company.strip() or fetched.get("company", ""),
         "location": body.location.strip() or fetched.get("location", ""),
         "description": body.description.strip() or fetched.get("description", ""),
+        **posting_date_fields(fetched),
         "easy_apply": None,
         "status": "pending",
         "source": body.source or "manual",
