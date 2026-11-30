@@ -56,6 +56,13 @@ LINKEDIN_MORE_JS = r"""() => {
   }
   const list = document.querySelector('.jobs-search-results-list, .scaffold-layout__list > div');
   if (list) list.scrollTop = list.scrollHeight;
+  let parent = document.querySelector('[componentkey^="job-card-component-ref-"]')?.parentElement;
+  while (parent && parent !== document.body) {
+    if (parent.scrollHeight > parent.clientHeight && /auto|scroll/.test(getComputedStyle(parent).overflowY)) {
+      parent.scrollTop = parent.scrollHeight; break;
+    }
+    parent = parent.parentElement;
+  }
   window.scrollTo(0, document.body.scrollHeight);
   const more = document.querySelector('button.infinite-scroller__show-more-button, button[aria-label="See more jobs"]');
   if (more && !more.disabled && more.offsetParent !== null) { more.click(); return 'more'; }

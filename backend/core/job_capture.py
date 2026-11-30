@@ -10,6 +10,9 @@ from .job_dates import posting_date_fields
 CAPTURE_SCRIPT = r"""() => {
   const first = (selectors, root = document) => selectors.map(s => root.querySelector(s)).find(Boolean);
   const text = el => el ? (el.innerText || el.textContent || '').trim() : '';
+  if (/^\s*(?:429\b|Too Many Requests\b)/i.test(document.title) || /^\s*Too Many Requests\s*$/im.test(text(document.body))) {
+    return {page_url:window.location.href, access_error:'LinkedIn rate limit. Try collection later.'};
+  }
   // AI-powered search uses semantic component keys and a linked detail title.
   const about = Array.from(document.querySelectorAll('h2,h3')).find(el => text(el) === 'About the job');
   const aiDescription = about?.parentElement?.parentElement?.querySelector('[data-testid="expandable-text-box"]');
@@ -17,13 +20,16 @@ CAPTURE_SCRIPT = r"""() => {
     .find(el => el.getClientRects().length && text(el) && !el.closest('[componentkey^="job-card-component-ref-"]'));
   if (aiDescription && aiTitle) {
     let header = aiTitle.parentElement;
-    while (header && header !== document.body && !header.querySelector('a[aria-label^="Company,"]')) header = header.parentElement;
-    const companyLink = header?.querySelector('a[aria-label^="Company,"]');
-    const companyName = companyLink?.getAttribute('aria-label').replace(/^Company,\s*/, '').replace(/\.$/,'') || '';
+    const companySelector = 'a[aria-label^="Company,"], a[href*="/company/"]';
+    while (header && header !== document.body && !header.querySelector(companySelector)) header = header.parentElement;
+    const companyLinks = header !== document.body ? Array.from(header?.querySelectorAll(companySelector) || []) : [];
+    const companyLink = companyLinks.find(el => /^Company,/.test(el.getAttribute('aria-label') || '') || text(el));
+    const companyLabel = companyLink?.getAttribute('aria-label') || '';
+    const companyName = /^Company,/.test(companyLabel) ? companyLabel.replace(/^Company,\s*/, '').replace(/\.$/,'') : text(companyLink);
     const headerLines = Array.from(header?.querySelectorAll('p') || []).map(text).filter(Boolean);
     const metadata = headerLines.find(value => value.includes('·')) || '';
     // Standalone pages render the title as plain text; work-mode chips also link to /jobs/view/.
-    const titleText = headerLines.find(value => value !== companyName && value !== metadata &&
+    const titleText = (!/^(?:on-site|hybrid|remote|full-time|part-time|contract|temporary)$/i.test(text(aiTitle)) && text(aiTitle)) || headerLines.find(value => value !== companyName && value !== metadata &&
       !/^(?:on-site|hybrid|remote|full-time|part-time|contract|temporary|apply|save)$/i.test(value) && !value.includes('·')) || '';
     const expand = aiDescription.parentElement.querySelector('[data-testid="expandable-text-button"]');
     return {page_url:window.location.href, title:titleText, company:companyName,
@@ -42,7 +48,8 @@ CAPTURE_SCRIPT = r"""() => {
   const title = first(['.job-details-jobs-unified-top-card__job-title',
     '.jobs-unified-top-card__job-title', '.top-card-layout__title', 'h1', 'h2'], card || document);
   const company = first(['.job-details-jobs-unified-top-card__company-name',
-    '.jobs-unified-top-card__company-name', '.topcard__org-name-link'], card || document);
+    '.jobs-unified-top-card__company-name', '.topcard__org-name-link',
+    '.topcard__flavor:not(.topcard__flavor--bullet)'], card || document);
   const location = first(['.job-details-jobs-unified-top-card__primary-description-container',
     '.jobs-unified-top-card__bullet', '.topcard__flavor--bullet'], card || document);
   const searchLocation = first(['input[id*="jobs-search-box-location"]',
@@ -82,10 +89,14 @@ SEARCH_STATE_SCRIPT = r"""(locationSelector) => {
   const resultCount = mainText.match(/^\s*(\d+) results?\s*$/m);
   const rendered = new Set(Array.from(document.querySelectorAll('[role="button"][componentkey^="job-card-component-ref-"]'))
     .map(el => el.getAttribute('componentkey'))).size;
-  const next = document.querySelector('[data-testid="pagination-controls-next-button-visible"]');
+  const next = document.querySelector('[data-testid="pagination-controls-next-button-visible"], button[aria-label="View next page"], button[aria-label="Next"]');
   return {location: input?.value || locationButton?.getAttribute('aria-label').replace(/^Location /, '') || '', dates: controls, url: location.href, guest_locations: guestLocations,
-    geo_id: input?.closest('form')?.querySelector('input[name="geoId"]')?.value || '',
+    geo_id: input?.closest('form')?.querySelector('input[name="geoId"]')?.value || new URL(location.href).searchParams.get('geoId') || '',
+    result_locations: Array.from(document.querySelectorAll('[componentkey^="job-card-component-ref-"] p'))
+      .filter(visible).map(el => el.innerText.trim()),
     ai_location_control: Boolean(locationButton),
+    login_required: /^\s*Sign in to (?:view|see) more jobs\s*$/im.test(document.body?.innerText || ''),
+    access_error: /^\s*(?:429\b|Too Many Requests\b)/i.test(document.title) ? 'LinkedIn rate limit. Try collection later.' : '',
     result_count: resultCount ? Number(resultCount[1]) : null, rendered_count: rendered,
     has_next_page: Boolean(next && visible(next) && !next.disabled), text: mainText};
 }"""
@@ -93,7 +104,7 @@ SEARCH_STATE_SCRIPT = r"""(locationSelector) => {
 
 def all_displayed_results_read(state, captured_cards):
     count = state.get('result_count')
-    return (type(count) is int and count >= 0 and state.get('rendered_count') == count
+    return (type(count) is int and count >= 0
             and captured_cards == count and state.get('has_next_page') is False)
 
 
@@ -146,7 +157,8 @@ def search_location_evidence(state, city):
         return visible
     # The public search abbreviates the resolved location to its city name.
     if state.get("geo_id") and normalize(visible) == normalize(city.split(",")[0]):
-        return next((place for place in state.get("guest_locations", []) if location_matches(city, place)), "")
+        return next((place for place in [*state.get("guest_locations", []), *state.get("result_locations", [])]
+                     if location_matches(city, place)), "")
     return ""
 
 
@@ -177,10 +189,24 @@ def normalize(text):
     return " ".join(text.casefold().split())
 
 
+def selected_job_url(snapshot):
+    page_url = snapshot.get("page_url", "")
+    try:
+        return canonical_job_url(page_url)
+    except ValueError:
+        # AI search can update the visible detail link without updating currentJobId.
+        parts = urlsplit(page_url)
+        if parts.scheme != 'https' or parts.hostname not in ('www.linkedin.com', 'linkedin.com') or not parts.path.startswith('/jobs/search'):
+            raise
+        return canonical_job_url(snapshot.get('source_job_url', ''))
+
+
 def posting_from_snapshot(snapshot, expected_location, *, expected_url=None, search_evidence=None):
     if isinstance(snapshot, str):
         snapshot = json.loads(snapshot)
-    url = canonical_job_url(snapshot.get("page_url", ""))
+    if snapshot.get('access_error'):
+        raise ValueError(snapshot['access_error'])
+    url = selected_job_url(snapshot)
     if expected_url and url != canonical_job_url(expected_url):
         raise ValueError("Loaded posting does not match the selected card.")
     try:

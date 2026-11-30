@@ -62,11 +62,13 @@ async def test_ai_search_selects_visible_recent_location_before_capture(monkeypa
     wrong={'location':'Victoria, BC (40 km)','dates':['Past week'],'ai_location_control':True}
     right={'location':'Vancouver, BC (40 km)','dates':['Past week']}
     monkeypatch.setattr(job_capture,'search_state',AsyncMock(side_effect=[wrong]*4+[right]))
-    _,state=await linkedin._verified_search_page(browser,'search-url','Vancouver, BC','r604800')
+    _,state=await linkedin._verified_search_page(browser,'https://www.linkedin.com/jobs/search/?keywords=HR+Partner&f_JT=F','Vancouver, BC','r604800')
     assert state==right
     opener.click.assert_awaited_once()
     hidden_legacy.fill.assert_not_awaited()
-    assert page.goto.await_args_list[-1].args[0]=='https://www.linkedin.com/jobs/search-results/?geoId=12345'
+    from urllib.parse import parse_qs, urlsplit
+    assert parse_qs(urlsplit(page.goto.await_args_list[-1].args[0]).query) == {
+        'geoId': ['12345'], 'keywords': ['HR Partner'], 'f_JT': ['F'], 'f_TPR': ['r604800']}
 
 
 def test_only_exact_fully_read_result_counts_verify_completion():
@@ -76,6 +78,7 @@ def test_only_exact_fully_read_result_counts_verify_completion():
     assert not all_displayed_results_read(state,2)
     assert not all_displayed_results_read({**state,'has_next_page':True},3)
     assert not all_displayed_results_read({**state,'result_count':None},3)
+    assert all_displayed_results_read({**state,'rendered_count':1},3)  # virtualized cards from all pages
 
 
 async def test_location_history_does_not_follow_external_or_non_search_link(monkeypatch):

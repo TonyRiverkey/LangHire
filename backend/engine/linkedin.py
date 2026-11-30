@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import urlsplit, parse_qs, urlencode, urlunsplit
 
 from browser_use import Agent, Tools
 from browser_use.agent.views import ActionResult
@@ -18,6 +18,7 @@ from . import events, prompts, vision
 from .browsers import close_session, make_browser_session
 from .collect_fastpath import collect_cards
 from .matching import score_updates
+from .match_review import job_revision
 
 
 def _browser():
@@ -33,6 +34,8 @@ async def _verified_search_page(browser, url, city, date):
         await page.goto(url)
     for _ in range(15):
         state = await job_capture.search_state(browser, page=page)
+        if state.get('access_error'):
+            raise ValueError(state['access_error'])
         if job_capture.verified_search(state, city, date):
             return page, state
         if state.get('location') and _ >= 3:
@@ -62,7 +65,12 @@ async def _verified_search_page(browser, url, city, date):
                 if (target.scheme == 'https' and target.hostname == 'www.linkedin.com'
                         and target.path.startswith('/jobs/search')
                         and parse_qs(target.query).get('geoId', [''])[0].isdigit()):
-                    await page.goto(chosen)
+                    query = parse_qs(target.query)
+                    query.update({key: value for key, value in parse_qs(urlsplit(url).query).items()
+                                  if key == 'keywords' or key.startswith('f_')})
+                    if date:
+                        query['f_TPR'] = [date]
+                    await page.goto(urlunsplit(target._replace(query=urlencode(query, doseq=True))))
                     for _ in range(15):
                         state = await job_capture.search_state(browser, page=page)
                         if job_capture.verified_search(state, city, date):
@@ -98,7 +106,7 @@ async def _verified_search_page(browser, url, city, date):
 
 
 def _blocked(reason):
-    return any(word in reason.casefold() for word in ("captcha", "sign in", "sign-in", "log in", "login", "/checkpoint/", "/authwall"))
+    return any(word in reason.casefold() for word in ("captcha", "sign in", "sign-in", "log in", "login", "/checkpoint/", "/authwall", "rate limit", "too many requests"))
 
 
 async def collect_title(plugin, title, profile, max_jobs, filters, ctx, report):
@@ -133,6 +141,8 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
     inspected: set[str] = set()
     date = filters.get("date_posted")
     failed = {}
+    if not hasattr(ctx, '_collection_reviews'):
+        ctx._collection_reviews = {}
     entry.update(duplicates=0, rejected=0, capture_failures=0, stage="search")
 
     def capture_error(url, error):
@@ -155,7 +165,11 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
             return "Already considered, or quota reached. Choose a different listing or finish."
         if len(job["description"]) > 60000:
             raise ValueError("Posting is too long to review safely.")
-        review = await asyncio.wait_for(job_review.review_job(job, profile, llm), timeout=180)
+        key = (job_revision(job), job.get('search_location'))
+        review = ctx._collection_reviews.get(key)
+        if review is None:
+            review = await asyncio.wait_for(job_review.review_job(job, profile, llm), timeout=180)
+            ctx._collection_reviews[key] = review
         if not active():
             raise asyncio.CancelledError()
         inspected.add(job["url"])
@@ -193,20 +207,30 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
 
     browser = _browser()
     try:
-        async with asyncio.timeout(240):
+        async with asyncio.timeout(90):
             search_page, state = await _verified_search_page(browser, url, city, date)
-            cards = await collect_cards(browser, url, want=max(12, quota * 3), page=search_page)
+        read_urls = set()
+        pages = set()
+        posting_page = await browser.new_page()
+        for _ in range(50):
+            async with asyncio.timeout(90):
+                cards = await collect_cards(browser, url, want=500, page=search_page)
             state = await job_capture.search_state(browser, page=search_page)
             if not job_capture.verified_search(state, city, date):
                 raise ValueError("LinkedIn search location or date filter changed while loading results.")
             entry["stage"] = "capture"
             visible_city = job_capture.search_location_evidence(state, city)
+            signature = tuple(sorted(card['url'] for card in cards))
+            if signature in pages:
+                raise ValueError('LinkedIn pagination repeated the same results.')
+            pages.add(signature)
+            entry.update(result_count=state.get('result_count'), pages_read=len(pages))
             if cards:
-                posting_page = await browser.new_page()
                 for card in cards:
                     posting_url = card["url"]
                     try:
                         posting_url = job_capture.canonical_job_url(posting_url)
+                        read_urls.add(posting_url)
                         if posting_url in seen or posting_url in inspected:
                             entry["duplicates"] += 1
                             continue
@@ -214,6 +238,8 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
                             posting = await _read_open_posting(browser, posting_url, page=posting_page,
                                                                city=city, search_evidence=visible_city, navigate=True)
                     except (ValueError, RuntimeError, TimeoutError) as error:
+                        if _blocked(str(error)):
+                            raise
                         if "no longer accepting" in str(error):
                             inspected.add(posting_url)
                             entry["rejected"] += 1
@@ -225,19 +251,33 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
                     try:
                         await save(posting)
                     except Exception as error:
-                        entry.update(reason=f"Fit review or save failed: {error or type(error).__name__}")
-                        raise
+                        if _blocked(str(error)):
+                            raise
+                        capture_error(posting_url, f"Fit review or save failed: {error or type(error).__name__}")
+                        continue
                     if entry["status"] == "complete":
                         return
                     entry["stage"] = "capture"
-            if end := job_capture.END_OF_RESULTS.search(state.get("text", "")):
+            if not state.get('has_next_page') and (end := job_capture.END_OF_RESULTS.search(state.get("text", ""))):
                 finish(end.group())
                 if not failed:
                     return
-            if job_capture.all_displayed_results_read(state, len(cards)):
+            if job_capture.all_displayed_results_read(state, len(read_urls)):
                 finish(f"Inspected all {state['result_count']} displayed results; no next page.")
                 if not failed:
                     return
+            entry['inspected_results'] = len(read_urls)
+            if state.get('login_required'):
+                raise ValueError('LinkedIn sign-in required to read the remaining results. '
+                                 'Sign in under Settings / Job site logins, then collect again.')
+            if not state.get('has_next_page'):
+                break
+            next_buttons = await search_page.get_elements_by_css_selector(
+                '[data-testid="pagination-controls-next-button-visible"], button[aria-label="View next page"], button[aria-label="Next"]')
+            if not next_buttons:
+                raise ValueError('LinkedIn next page control is unavailable.')
+            await next_buttons[0].click()
+            await asyncio.sleep(2)
     except Exception as error:
         entry["reason"] = str(error) or type(error).__name__
         if _blocked(entry["reason"]):
@@ -276,7 +316,7 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
                                         "Keep those results open, in this tab or a separate tab.")
                 snapshot = await current.evaluate(job_capture.CAPTURE_SCRIPT)
                 snapshot = json.loads(snapshot) if isinstance(snapshot, str) else snapshot
-                posting_url = job_capture.canonical_job_url(snapshot.get("page_url", ""))
+                posting_url = job_capture.selected_job_url(snapshot)
                 job = job_capture.posting_from_snapshot(snapshot, city,
                                                         search_evidence=job_capture.search_location_evidence(search, city))
                 failed.pop(posting_url, None)
@@ -320,7 +360,11 @@ async def _search_city(city, title, url, quota, entry, profile, llm, seen, ctx, 
         try:
             task = (
                 f"Collect {title} jobs for {city} from {url}. Verify the visible LinkedIn Location control. "
+                "A shortened city name can be valid when LinkedIn resolved its geoId and visible cards establish the province. "
+                "The capture tool checks this: try it before editing the location solely to add a province. "
                 f"If it differs, use autocomplete to select {city} and submit that search. Keep these filters: {filters}. "
+                f"Retry these unread posting URLs first: {json.dumps(list(failed))}. "
+                f"Already considered posting URLs (do not revisit): {json.dumps(sorted(seen | inspected))}. "
                 "Open suitable job postings, expand the complete description and call capture_selected_job. "
                 "Call capture_selected_job immediately after expanding a related posting: the tool reads the DOM and verifies identity. "
                 "Do not repeatedly extract or search for title-link URLs, even if the browser's selected-card label looks stale. "

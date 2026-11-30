@@ -41,7 +41,8 @@ class ChatCopilot:
         if not cli:
             raise RuntimeError("Install GitHub Copilot CLI, then run copilot login in a terminal.")
         # Each call has only supplied context, no repository instructions or executable tools.
-        with tempfile.TemporaryDirectory(prefix="langhire-copilot-") as workspace:
+        # Windows may briefly retain a CLI file handle after the SDK exits.
+        with tempfile.TemporaryDirectory(prefix="langhire-copilot-", ignore_cleanup_errors=True) as workspace:
             async with asyncio.timeout(180):
                 async with CopilotClient(
                     runtime=RuntimeConnection.for_spawned_stdio(path=cli, working_directory=workspace),

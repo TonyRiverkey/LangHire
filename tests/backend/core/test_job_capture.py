@@ -111,6 +111,31 @@ def test_search_verifies_visible_city_and_active_date():
                                "Vancouver, BC", "r604800")
 
 
+def test_ai_detail_link_identifies_selected_job_when_search_url_has_no_id():
+    raw = snapshot(page_url='https://www.linkedin.com/jobs/search-results/?geoId=456')
+    assert posting_from_snapshot(raw, 'Victoria, BC')['url'] == raw['source_job_url']
+    with pytest.raises(ValueError, match='selected card'):
+        posting_from_snapshot(raw, 'Victoria, BC', expected_url='https://www.linkedin.com/jobs/view/4444444444/')
+    with pytest.raises(ValueError):
+        posting_from_snapshot({**raw, 'page_url': 'https://example.test/jobs/search/'}, 'Victoria, BC')
+    with pytest.raises(ValueError):
+        posting_from_snapshot({**raw, 'source_job_url': ''}, 'Victoria, BC')
+
+
+def test_abbreviated_city_needs_resolved_geo_and_visible_region_evidence():
+    state = {'location': 'Vancouver', 'geo_id': '456', 'dates': ['Past week'],
+             'result_locations': ['HR Partner', 'Vancouver, British Columbia, Canada']}
+    assert verified_search(state, 'Vancouver, BC', 'r604800')
+    assert not verified_search({**state, 'geo_id': ''}, 'Vancouver, BC', 'r604800')
+    assert not verified_search({**state, 'result_locations': ['Vancouver, WA']}, 'Vancouver, BC', 'r604800')
+    assert not verified_search({**state, 'dates': []}, 'Vancouver, BC', 'r604800')
+
+
+def test_rate_limit_is_not_treated_as_a_malformed_job_posting():
+    with pytest.raises(ValueError, match='LinkedIn rate limit'):
+        posting_from_snapshot(snapshot(access_error='LinkedIn rate limit. Try collection later.'), 'Victoria, BC')
+
+
 @pytest.mark.parametrize('label', ['Past 14 days', 'Past 14 days filter is currently applied'])
 def test_fourteen_days_keeps_location_and_date_validation(label):
     state = {'location': 'Victoria, BC (40 km)', 'dates': [label]}
@@ -146,7 +171,7 @@ def test_capture_selectors_against_linkedin_layouts(standalone):
     """
     html = f"""
         <div class="top-card-layout"><h2 class="top-card-layout__title">HR Business Partner</h2>
-        <a class="topcard__org-name-link">Example Employer</a>
+        <span class="topcard__flavor">Example Employer</span>
         <span class="topcard__flavor--bullet">Vancouver, BC</span></div>
         <div class="show-more-less-html__markup">{description}</div>
     """ if standalone else f"""

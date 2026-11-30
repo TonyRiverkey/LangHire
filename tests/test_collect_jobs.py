@@ -205,6 +205,77 @@ async def test_fast_capture_checks_city_and_reads_the_actual_posting(environment
     assert {job["search_location"] for job in saved} == set(PROFILE["target_locations"])
 
 
+async def test_identical_rejected_posting_is_reviewed_once_per_run(environment, monkeypatch):
+    environment.native = True
+    environment.review['role_fit'] = 'unrelated'
+    async def cards(browser, url, want, *, page=None):
+        job_id = '1111111111' if browser.location.startswith('Vancouver') else '2222222222'
+        return [{'url': f'https://www.linkedin.com/jobs/view/{job_id}/'}]
+    monkeypatch.setattr(collector, 'collect_cards', cards)
+    ctx = RunContext('test-cache', 'collect')
+    plugin = prompts.registry().get_by_name('linkedin')
+    for title in ['Generalist', 'Manager']:
+        await collector.collect_title(plugin, title, PROFILE, 0, {}, ctx, {'locations': []})
+    assert job_review.review_job.await_count == 2
+    assert not environment.agents
+    assert db.read_jobs() == environment.existing
+
+
+async def test_guest_limit_reports_sign_in_without_repeating_browser_fallback(environment, monkeypatch):
+    environment.native = True
+    async def state(browser, *, page=None):
+        return {'location': browser.location, 'dates': ['Past week'], 'text': '',
+                'result_count': 90, 'rendered_count': 60, 'has_next_page': False, 'login_required': True}
+    monkeypatch.setattr(job_capture, 'search_state', state)
+    report = {'locations': []}
+    assert await collect('HR', 0, report=report) == 0
+    assert all(row['status'] == 'blocked' and 'sign-in required' in row['reason'] for row in report['locations'])
+    assert not environment.agents
+
+
+async def test_provider_rate_limit_stops_city_instead_of_reviewing_every_card(environment, monkeypatch):
+    environment.native = True
+    async def cards(browser, *args, **kwargs):
+        job_id = '1111111111' if browser.location.startswith('Vancouver') else '2222222222'
+        return [{'url': f'https://www.linkedin.com/jobs/view/{job_id}/'},
+                {'url': 'https://www.linkedin.com/jobs/view/3333333333/'}]
+    monkeypatch.setattr(collector, 'collect_cards', cards)
+    job_review.review_job.side_effect = RuntimeError('Copilot rate limit. Try later.')
+    report = {'locations': []}
+    assert await collect('HR', 0, report=report) == 0
+    assert all(row['status'] == 'blocked' for row in report['locations'])
+    assert job_review.review_job.await_count == 2
+    assert not environment.agents
+
+
+async def test_fast_path_follows_next_page_before_declaring_exhaustion(environment, monkeypatch):
+    environment.native = True
+    monkeypatch.setattr(collector.asyncio, 'sleep', AsyncMock())
+    search_page = SimpleNamespace(page_number=0)
+    async def next_page():
+        search_page.page_number += 1
+    next_button = SimpleNamespace(click=AsyncMock(side_effect=next_page))
+    search_page.get_elements_by_css_selector = AsyncMock(return_value=[next_button])
+    def state():
+        return {'location': 'Vancouver, BC', 'dates': ['Past week'], 'text': '',
+                'result_count': 2, 'rendered_count': 1, 'has_next_page': search_page.page_number == 0}
+    monkeypatch.setattr(collector, '_verified_search_page', AsyncMock(return_value=(search_page, state())))
+    monkeypatch.setattr(job_capture, 'search_state', AsyncMock(side_effect=lambda *a, **k: state()))
+    async def cards(*a, **k):
+        return [{'url': f'https://www.linkedin.com/jobs/view/{1111111111 + search_page.page_number}/'}]
+    monkeypatch.setattr(collector, 'collect_cards', cards)
+    async def posting(browser, url, **kwargs):
+        return {'url': url, 'title': 'HR Partner', 'company': 'Example', 'location': 'Vancouver, BC',
+                'description': 'Real source duties. ' * 30, 'description_source': url}
+    monkeypatch.setattr(collector, '_read_open_posting', posting)
+    entry = {'saved': 0, 'status': 'running', 'skipped': 0}
+    await collector._search_city('Vancouver, BC', 'HR', 'search-url', 0, entry, PROFILE,
+        SimpleNamespace(provider='copilot'), set(), RunContext('pagination', 'collect'), {'date_posted': 'r604800'})
+    assert entry['status'] == 'complete' and entry['saved'] == 2
+    next_button.click.assert_awaited_once()
+    assert not environment.agents
+
+
 @pytest.mark.parametrize('native', [True, False], ids=['fast-path', 'same-tab-fallback'])
 async def test_collect_endpoint_fourteen_days_without_explicit_title(environment, monkeypatch, native):
     from fastapi.testclient import TestClient

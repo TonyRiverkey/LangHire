@@ -1,3 +1,4 @@
+import os
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -57,3 +58,26 @@ async def test_sign_in_required(client):
     with pytest.raises(RuntimeError, match="copilot login"):
         await copilot_llm.ChatCopilot().ainvoke([])
     client[0].create_session.assert_not_called()
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows file-sharing regression')
+async def test_cli_file_lock_during_cleanup_does_not_discard_successful_response(client):
+    from pathlib import Path
+    sdk, _ = client
+    session_context = sdk.create_session.return_value
+    held = []
+    workspace = None
+    async def create_session(**kwargs):
+        nonlocal workspace
+        workspace = Path(kwargs['working_directory'])
+        held.append((workspace / 'cli.log').open('w'))
+        return session_context
+    sdk.create_session.side_effect = create_session
+    try:
+        result = await copilot_llm.ChatCopilot().ainvoke([], output_format=Answer)
+        assert result.completion.answer == 'hello'
+    finally:
+        for handle in held:
+            handle.close()
+        if workspace and workspace.exists():
+            copilot_llm.shutil.rmtree(workspace)
